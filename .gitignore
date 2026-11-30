@@ -1,0 +1,21 @@
+# 二进制产物
+/bin/
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Go 测试与覆盖率
+*.test
+*.out
+coverage.txt
+
+# 媒体/会话临时文件
+*.mjpeg
+*.h264
+*.log
+
+# 编辑器与系统
+.idea/
+.vscode/
+.DS_Store
