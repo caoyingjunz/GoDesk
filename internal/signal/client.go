@@ -14,9 +14,10 @@ type client struct {
 	conn *websocket.Conn
 	hub  *Hub
 
-	id   string // 连接自身的唯一标识
-	room string // 所在会话房间（通常是被控端设备 ID）
-	role protocol.Role
+	id       string // 连接自身的唯一标识
+	room     string // 所在会话房间（通常是被控端设备 ID）
+	role     protocol.Role
+	remoteIP string // 对端 IP（审计用）
 
 	send    chan []byte
 	done    chan struct{}

@@ -62,6 +62,13 @@ type Hello struct {
 	Token string `json:"token,omitempty"`
 }
 
+// ICEServer 是下发给 WebRTC 客户端的 ICE 服务器配置（STUN/TURN）。
+type ICEServer struct {
+	URLs       []string `json:"urls"`
+	Username   string   `json:"username,omitempty"`
+	Credential string   `json:"credential,omitempty"`
+}
+
 // HelloAck 注册确认消息。
 type HelloAck struct {
 	Envelope
@@ -69,6 +76,8 @@ type HelloAck struct {
 	Reason string `json:"reason,omitempty"`
 	Room   string `json:"room,omitempty"`
 	Peers  int    `json:"peers,omitempty"`
+	// ICE 服务器配置（含短期 TURN 凭证），由 signald 在鉴权通过后下发。
+	ICEServers []ICEServer `json:"iceServers,omitempty"`
 }
 
 // SessionDesc 承载 SDP 会话描述。

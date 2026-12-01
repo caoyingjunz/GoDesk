@@ -25,6 +25,9 @@ func main() {
 	flag.StringVar(&cfg.SignalURL, "signal", cfg.SignalURL, "信令服务地址")
 	flag.StringVar(&cfg.ID, "id", cfg.ID, "设备 ID（留空则自动生成）")
 	flag.IntVar(&cfg.FPS, "fps", cfg.FPS, "采集帧率")
+	flag.StringVar(&cfg.Codec, "codec", cfg.Codec, "编码格式：jpeg（Web GUI 友好）/ h264（硬编）")
+	flag.StringVar(&cfg.Capture, "capture", cfg.Capture, "采集源：screen（真实屏幕）/ mock（测试图）")
+	flag.StringVar(&cfg.Token, "token", cfg.Token, "设备鉴权令牌")
 	flag.Parse()
 	if cfg.ID == "" {
 		cfg.ID = "agent-" + time.Now().Format("150405")
@@ -51,6 +54,7 @@ func run(ctx context.Context, cfg config.Agent, logger *log.Logger) error {
 		Envelope: protocol.Envelope{Type: protocol.MsgHello},
 		ID:       cfg.ID,
 		Role:     protocol.RoleAgent,
+		Token:    cfg.Token,
 	}); err != nil {
 		return err
 	}

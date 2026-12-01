@@ -84,11 +84,20 @@ Linux `uinput` + udev、Wayland portal。当前 `LoggingInjector` 只记录不�
    此时 `AddICECandidate` 会报 `InvalidStateError`。两端都把早到候选缓存在 `pending`，
    待 `SetRemoteDescription` 成功后统一 flush。
 
-## 5. 安全与合规（方案要求，MVP 尚未实现）
+## 5. 安全与合规
 
-- 传输 TLS/DTLS；端到端密钥每次会话独立生成，服务端不落明文密钥。
+已实现：
+
+- HMAC-SHA256 设备令牌鉴权（`auth.Signer`），信令握手校验设备 ID 与角色，防重放 nonce。
+- 会话审计日志（`auth.AuditLogger`），JSONL 追加写 + HMAC 哈希链防篡改，记录注册成功/失败、会话开始/结束、IP、房间。
+- 内嵌 TURN 使用短期动态凭证（用户名内嵌过期时间），凭证可撤销，服务端不存密码明文。
+- WebRTC 传输层 DTLS/SRTP 由 Pion 提供。
+
+待产品化（方案要求，尚未实现）：
+
+- 端到端应用密钥每次会话独立生成，服务端不落明文。
 - 被控端醒目授权提示 + 一键终止，禁止静默驻留与免确认连接。
-- 剪贴板 / 文件传输 / 屏幕录制分项开关；日志加密存储、防篡改。
+- 剪贴板 / 文件传输 / 屏幕录制分项开关；日志集中加密存储。
 - 实名认证、异常频次 / 跨地域风控、黑产 IP 拦截、配合公安调证通道。
 - 国内强监管：ICP 备案/许可证、等保三级、通保三级、个保法 PIA、日志留存 ≥6 个月、数据境内闭环。
 - 政务金融场景预留国密 SM2/SM3/SM4 双栈、信创适配。
@@ -98,10 +107,13 @@ Linux `uinput` + udev、Wayland portal。当前 `LoggingInjector` 只记录不�
 
 ## 6. 演进路线（对齐方案第 7 节）
 
-- **P0（本仓库当前）**：连接层骨架 + 端到端数据流打通（可运行 MVP）。
-- **P1**：真实平台采集与硬编（Windows 优先）、真实输入注入、标准 VideoTrack、GUI 控制端、Token 鉴权。
-- **P2**：TURN/中继集群、弱网拥塞控制（GCC/BBR 类）、剪贴板与文件传输、会话审计。
-- **P3**：macOS/Linux 平台适配、无人值守服务化、等保/实名/风控合规、私有化部署版本。
+- **P0 ✅**：连接层骨架 + 端到端数据流打通。
+- **P1 ✅**：真实平台采集（macOS ScreenCaptureKit / ffmpeg 兜底）、H.264 硬编（macOS VideoToolbox）、真实输入注入（CGEvent / SendInput / XTest）、Web GUI 控制端、Token 鉴权。
+- **P2 ✅**：内嵌 TURN 中继、弱网拥塞控制（GCC-like 码率控制器）、会话审计。
+- **P2 待办**：标准 WebRTC VideoTrack（当前用 DataChannel 传编码帧）、剪贴板与文件传输、拥塞决策驱动编码器动态调码率。
+- **P3 待办**：Windows DXGI / Linux VAAPI 硬编真机核验、Wayland portal 适配、无人值守服务化、等保/实名/风控合规、私有化部署版本。
+
+平台原生实现均以 build tag 隔离（见 `internal/capture/*_bridge.m`、`internal/encode/*_bridge.m`），缺失 cgo 或系统 SDK 时自动降级到外部 ffmpeg 进程路径，控制面保持纯 Go。
 
 ## 7. 参考资料
 

@@ -23,6 +23,8 @@ func main() {
 	cfg := config.DefaultController()
 	flag.StringVar(&cfg.SignalURL, "signal", cfg.SignalURL, "信令服务地址")
 	flag.StringVar(&cfg.TargetID, "target", cfg.TargetID, "被控端设备 ID（留空则等待首个上线设备）")
+	flag.StringVar(&cfg.ID, "id", cfg.ID, "控制端 ID（留空则自动生成；启用鉴权时需固定以便签发 token）")
+	flag.StringVar(&cfg.Token, "token", cfg.Token, "设备鉴权令牌")
 	flag.Parse()
 
 	logger := log.New(os.Stdout, "[controller] ", log.LstdFlags|log.Lshortfile)
@@ -41,11 +43,15 @@ func run(ctx context.Context, cfg config.Controller, logger *log.Logger) error {
 	}
 	defer sc.Close()
 
-	id := "ctrl-" + time.Now().Format("150405")
+	id := cfg.ID
+	if id == "" {
+		id = "ctrl-" + time.Now().Format("150405")
+	}
 	if err := sc.Send(protocol.Hello{
 		Envelope: protocol.Envelope{Type: protocol.MsgHello, Room: cfg.TargetID},
 		ID:       id,
 		Role:     protocol.RoleController,
+		Token:    cfg.Token,
 	}); err != nil {
 		return err
 	}

@@ -7,11 +7,13 @@ package signal
 import (
 	"encoding/json"
 	"log"
+	"net"
 	"net/http"
 	"strings"
 	"sync/atomic"
 	"time"
 
+	"github.com/caoyingjunz/GoDesk/internal/auth"
 	"github.com/caoyingjunz/GoDesk/internal/protocol"
 	"github.com/gorilla/websocket"
 )
@@ -22,6 +24,7 @@ type Server struct {
 	upgrader websocket.Upgrader
 	conns    atomic.Int64
 	logger   *log.Logger
+	opts     Options
 }
 
 // NewServer 构造信令服务。
@@ -54,6 +57,7 @@ func (s *Server) Handler() http.HandlerFunc {
 		defer s.conns.Add(-1)
 
 		c := newClient(conn, s.hub)
+		c.remoteIP = remoteIP(r)
 		go c.writePump()
 		s.readLoop(c)
 	}
@@ -106,6 +110,16 @@ func (s *Server) onHello(c *client, data []byte) {
 		return
 	}
 
+	// 鉴权：配置了 Signer 时强制校验设备令牌。
+	if s.opts.Signer != nil {
+		if _, err := s.opts.Signer.VerifyFor(hello.Token, id, hello.Role); err != nil {
+			s.logger.Printf("signal: auth rejected %s %s: %v", hello.Role, id, err)
+			s.replyError(c, "UNAUTHORIZED", err.Error())
+			s.audit(auth.EvtRegisterFail, id, id, string(hello.Role), c.remoteIP, err.Error())
+			return
+		}
+	}
+
 	// 房间名：被控端用自身 ID 建房；控制端在 Hello.Room 里指定要加入的目标设备 ID。
 	// 这样连接标识（c.id）与会话房间（c.room）解耦，两端才能进入同一个房间。
 	roomName := strings.TrimSpace(hello.Room)
@@ -122,9 +136,18 @@ func (s *Server) onHello(c *client, data []byte) {
 		OK:       true,
 		Room:     roomName,
 	}
+	// 下发 ICE 服务器配置（含短期 TURN 凭证），供打洞失败时中继兜底。
+	if s.opts.ICEProvider != nil {
+		if servers, err := s.opts.ICEProvider(id); err == nil {
+			ack.ICEServers = servers
+		} else {
+			s.logger.Printf("signal: ICE config for %s: %v", id, err)
+		}
+	}
 	if err := c.sendMsg(ack); err != nil {
 		return
 	}
+	s.audit(auth.EvtRegisterOK, roomName, id, string(hello.Role), c.remoteIP, "")
 
 	// 任何一方上线后，把对端在线状态广播给彼此，控制端据此决定是否发起 offer。
 	if peer != nil {
@@ -142,6 +165,7 @@ func (s *Server) onHello(c *client, data []byte) {
 			Role:     c.role,
 		}
 		_ = peer.sendMsg(back)
+		s.audit(auth.EvtSessionStart, roomName, c.id, string(c.role), c.remoteIP, "peer="+peer.id)
 		s.logger.Printf("signal: room %q: %s %s paired with %s %s", roomName, c.role, c.id, peer.role, peer.id)
 	} else {
 		s.logger.Printf("signal: room %q: %s %s waiting for peer", roomName, c.role, c.id)
@@ -225,6 +249,25 @@ func itoa(n int64) string {
 		n /= 10
 	}
 	return string(buf[i:])
+}
+
+// audit 记录一条审计事件（未配置 AuditLogger 时为空操作）。
+func (s *Server) audit(typ auth.AuditEventType, room, device, role, ip, detail string) {
+	if s.opts.Audit == nil {
+		return
+	}
+	_ = s.opts.Audit.Append(auth.AuditEvent{
+		Type: typ, Room: room, Device: device, Role: role, RemoteIP: ip, Detail: detail,
+	})
+}
+
+// remoteIP 从 HTTP 请求提取对端 IP（忽略端口）。
+func remoteIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
 }
 
 // ShutdownDeadline 给出优雅关闭时等待连接收尾的最长时间。

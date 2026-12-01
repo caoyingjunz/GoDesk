@@ -139,10 +139,23 @@ func (s *session) pumpFrames(dc *webrtc.DataChannel) {
 	defer cancel()
 
 	capCfg := capture.Config{FPS: s.cfg.FPS, Display: -1}
-	cap := capture.NewMock(capCfg)
+	cap, err := encode.NewCapture(s.cfg.Capture, capCfg)
+	if err != nil {
+		s.logger.Printf("create capture (%s): %v", s.cfg.Capture, err)
+		return
+	}
 	defer cap.Close()
-	enc := encode.NewJPEGEncoder(encode.DefaultConfig())
+	w, h := cap.Bounds()
+	encCfg := encode.DefaultConfig()
+	encCfg.FPS = s.cfg.FPS
+	encCfg.Codec = encode.Codec(s.cfg.Codec)
+	enc, err := encode.NewEncoder(s.cfg.Codec, encCfg, w, h)
+	if err != nil {
+		s.logger.Printf("create encoder (%s): %v", s.cfg.Codec, err)
+		return
+	}
 	defer enc.Close()
+	s.logger.Printf("capture=%s encoder=%s size=%dx%d", s.cfg.Capture, enc.Codec(), w, h)
 
 	frames, err := cap.Start(ctx)
 	if err != nil {
@@ -180,8 +193,11 @@ func (s *session) pumpFrames(dc *webrtc.DataChannel) {
 
 // pumpInput 接收控制端输入事件并注入本机。
 func (s *session) pumpInput(dc *webrtc.DataChannel) {
-	w, h := 1920, 1080
-	inj := input.NewLoggingInjector(s.logger, w, h)
+	inj, err := input.NewPlatformInjector()
+	if err != nil {
+		s.logger.Printf("真实注入器不可用，降级为日志注入: %v", err)
+		inj = input.NewLoggingInjector(s.logger, 1920, 1080)
+	}
 	s.mu.Lock()
 	s.injector = inj
 	s.mu.Unlock()
