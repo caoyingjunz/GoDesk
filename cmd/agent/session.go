@@ -27,6 +27,9 @@ type session struct {
 	mu sync.Mutex
 	pc *webrtc.PeerConnection
 
+	// 信令下发的 ICE 服务器（含短期 TURN 凭证），用于打洞失败时中继兜底。
+	iceServers []webrtc.ICEServer
+
 	// 早到的候选，等待 remote description 就绪后 flush。
 	pending []webrtc.ICECandidateInit
 
@@ -36,6 +39,13 @@ type session struct {
 
 func newSession(cfg config.Agent, logger *log.Logger, ctx context.Context) *session {
 	return &session{cfg: cfg, logger: logger, ctx: ctx}
+}
+
+// setICEServers 保存信令下发的 ICE 配置，供后续建连使用。
+func (s *session) setICEServers(servers []webrtc.ICEServer) {
+	s.mu.Lock()
+	s.iceServers = servers
+	s.mu.Unlock()
 }
 
 // onCandidate 由 main 注入，把候选通过信令发回控制端。
@@ -50,9 +60,10 @@ func (s *session) acceptOffer(sdp string) (string, error) {
 	}
 	s.stopFramesLocked()
 	s.pending = nil
+	iceServers := append([]webrtc.ICEServer(nil), s.iceServers...)
 	s.mu.Unlock()
 
-	pc, err := webrtc.NewPeerConnection(webrtc.Configuration{})
+	pc, err := webrtc.NewPeerConnection(webrtc.Configuration{ICEServers: iceServers})
 	if err != nil {
 		return "", err
 	}

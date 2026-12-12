@@ -1,0 +1,16 @@
+[Unit]
+Description=GoDesk Web Console
+After=network-online.target godesk-signald.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/godesk
+ExecStart=/opt/godesk/bin/web \
+  -addr 0.0.0.0:8080 \
+  -signal ws://36.212.5.48:9000/signal
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

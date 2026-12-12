@@ -12,6 +12,7 @@
   };
 
   let ws = null, pc = null, dc = null, myId = null, targetId = null, authToken = null;
+  let iceServers = [{ urls: 'stun:stun.l.google.com:19302' }];
   let frameCount = 0, fpsTimer = null, lastFrameAt = 0;
   const pendingCandidates = [];
 
@@ -65,7 +66,10 @@
     switch (msg.type) {
       case 'hello_ack':
         log(msg.ok ? `注册成功，房间 ${msg.room}` : `注册失败：${msg.reason}`);
-        if (msg.iceServers && msg.iceServers.length) log(`收到 ${msg.iceServers.length} 个 ICE 服务器配置`);
+        if (msg.iceServers && msg.iceServers.length) {
+          iceServers = msg.iceServers;
+          log(`收到 ${msg.iceServers.length} 个 ICE 服务器配置（含 TURN 中继）`);
+        }
         break;
       case 'peer_online':
         log(`被控端 ${msg.peer} 在线，发起 WebRTC 协商`);
@@ -99,7 +103,7 @@
   }
 
   async function createOffer() {
-    pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+    pc = new RTCPeerConnection({ iceServers: iceServers });
     pc.onicecandidate = (ev) => {
       if (ev.candidate) {
         send({ type: 'candidate', candidate: ev.candidate.candidate, sdpMid: ev.candidate.sdpMid,

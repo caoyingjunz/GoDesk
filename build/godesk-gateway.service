@@ -1,0 +1,18 @@
+[Unit]
+Description=GoDesk Gateway (signal + web on single public port)
+After=network-online.target godesk-signald.service godesk-web.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/godesk
+ExecStart=/opt/godesk/bin/gateway \
+  -addr 0.0.0.0:9000 \
+  -signal http://127.0.0.1:9001 \
+  -web http://127.0.0.1:8080
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target
