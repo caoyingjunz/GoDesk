@@ -4,8 +4,6 @@
 
 平台原生能力：macOS 用 ScreenCaptureKit 采集 + VideoToolbox H.264 硬编 + CGEvent 注入；Windows 用 GDI/DXGI 采集路径 + SendInput 注入；Linux 用 X11 采集 + XTest 注入。未启用 cgo 或缺少系统 SDK 时自动降级为外部 ffmpeg 进程路径。
 
-> 本项目按 clean-room 准则独立实现：参考公开架构思想与功能规格，不复制任何开源远控项目的源码。详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
-
 ## 当前能力
 
 - **信令服务**：设备注册、房间管理（一对一）、SDP/ICE 转发、健康检查；可选启用 HMAC 设备令牌鉴权、会话审计（JSONL + HMAC 哈希链防篡改）、内嵌 TURN 服务并向客户端下发短期凭证。

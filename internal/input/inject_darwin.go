@@ -1,7 +1,6 @@
 //go:build darwin && cgo
 
 // macOS 真实输入注入基于 CGEvent（需「辅助功能」授权）。
-// 参考公开 API：CGEventCreateMouseEvent / CGEventCreateKeyboardEvent / CGEventPost。
 package input
 
 /*

@@ -4,6 +4,7 @@ final class SettingsPane: NSViewController {
     let state: AppState
     private var deviceField: NSTextField!
     private var signalField: NSTextField!
+    private var consoleField: NSTextField!
     private var tokenField: NSSecureTextField!
     private var fpsPopup: NSPopUpButton!
     private var codecPopup: NSPopUpButton!
@@ -27,7 +28,7 @@ final class SettingsPane: NSViewController {
         let tf = NSTextField(string: value)
         tf.font = NSFont.systemFont(ofSize: 13)
         tf.textColor = Theme.text
-        tf.backgroundColor = NSColor.black.withAlphaComponent(0.3)
+        tf.backgroundColor = NSColor.white.withAlphaComponent(0.9)
         tf.isBezeled = true
         tf.bezelStyle = .roundedBezel
         tf.widthAnchor.constraint(equalToConstant: width).isActive = true
@@ -42,10 +43,9 @@ final class SettingsPane: NSViewController {
     }
 
     private func build() {
-        let title = Theme.label("设置", size: 28, bold: true)
-
         deviceField = field(state.deviceID, width: 240)
         signalField = field(state.signalURL, width: 320)
+        consoleField = field(state.consoleURL, width: 320)
         tokenField = NSSecureTextField(string: state.token)
         tokenField.font = NSFont.systemFont(ofSize: 13)
         tokenField.widthAnchor.constraint(equalToConstant: 320).isActive = true
@@ -78,6 +78,7 @@ final class SettingsPane: NSViewController {
             Theme.label("身份", size: 14, bold: true),
             labeled("本机设备 ID", deviceField),
             labeled("信令地址", signalField),
+            labeled("控制台地址", consoleField),
         ], spacing: 12)
         identityCard.addSubview(identityStack)
         NSLayoutConstraint.activate([
@@ -118,7 +119,7 @@ final class SettingsPane: NSViewController {
 
         let actionRow = hstack([saveBtn, statusLabel, spacer()])
 
-        let mainStack = vstack([title, identityCard, captureCard, authCard, actionRow], spacing: 16)
+        let mainStack = vstack([identityCard, captureCard, authCard, actionRow], spacing: 16)
         mainStack.alignment = .leading
         view.addSubview(mainStack)
         NSLayoutConstraint.activate([
@@ -138,6 +139,7 @@ final class SettingsPane: NSViewController {
     @objc private func save() {
         state.deviceID = deviceField.stringValue.trimmingCharacters(in: .whitespaces)
         state.signalURL = signalField.stringValue.trimmingCharacters(in: .whitespaces)
+        state.consoleURL = consoleField.stringValue.trimmingCharacters(in: .whitespaces)
         state.token = tokenField.stringValue.trimmingCharacters(in: .whitespaces)
         state.fps = Int(fpsPopup.titleOfSelectedItem?.replacingOccurrences(of: " fps", with: "") ?? "30") ?? 30
         state.codec = codecPopup.indexOfSelectedItem == 1 ? "h264" : "jpeg"
