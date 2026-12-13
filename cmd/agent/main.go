@@ -18,6 +18,7 @@ import (
 	"github.com/caoyingjunz/GoDesk/internal/config"
 	"github.com/caoyingjunz/GoDesk/internal/protocol"
 	"github.com/caoyingjunz/GoDesk/internal/signal"
+	"github.com/pion/webrtc/v4"
 )
 
 func main() {
@@ -88,6 +89,18 @@ func run(ctx context.Context, cfg config.Agent, logger *log.Logger) error {
 			_ = json.Unmarshal(data, &ack)
 			if !ack.OK {
 				return errHelloRejected(ack.Reason)
+			}
+			if len(ack.ICEServers) > 0 {
+				servers := make([]webrtc.ICEServer, 0, len(ack.ICEServers))
+				for _, s := range ack.ICEServers {
+					servers = append(servers, webrtc.ICEServer{
+						URLs:       s.URLs,
+						Username:   s.Username,
+						Credential: s.Credential,
+					})
+				}
+				sess.setICEServers(servers)
+				logger.Printf("received %d ICE server configs (TURN relay enabled)", len(servers))
 			}
 		case protocol.MsgPeerOnline:
 			var ev protocol.PeerEvent

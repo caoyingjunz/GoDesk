@@ -68,9 +68,15 @@ func New(cfg Config) (*Server, error) {
 	}
 	s.udpConn = udp
 
-	// relay 地址生成器：使用本机监听 IP，端口由系统分配。
+	// relay 地址生成器：NAT 场景下 UDP 公布公网 IP，否则用本机监听 IP；端口由系统分配。
 	relayIP := relayAddressFor(cfg.Addr)
-	udpGenerator := &pionturn.RelayAddressGeneratorNone{Address: relayIP}
+	var udpGenerator pionturn.RelayAddressGenerator = &pionturn.RelayAddressGeneratorNone{Address: relayIP}
+	if cfg.PublicIP != "" {
+		udpGenerator = &pionturn.RelayAddressGeneratorStatic{
+			RelayAddress: net.ParseIP(cfg.PublicIP),
+			Address:      relayIP,
+		}
+	}
 
 	// 同端口 TCP 监听（尽力而为；端口被占用时降级为 UDP-only）
 	var listeners []pionturn.ListenerConfig
