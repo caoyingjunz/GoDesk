@@ -5,6 +5,11 @@
 *.so
 *.dylib
 
+# 构建/打包产物（发布目录、macOS 应用包、安装包）
+build/dist/
+*.app/
+*.dmg
+
 # Go 测试与覆盖率
 *.test
 *.out
