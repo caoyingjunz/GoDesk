@@ -5,6 +5,100 @@
 
 #include "sck_bridge.h"
 
+// macOS 12.3/12.4 SDK 尚无 SCScreenshotManager（macOS 13+）。
+// 这条兼容路径改用 SCStream 持续采集并缓存最近一帧，保持与上层相同的 RGBA 输出。
+#if __MAC_OS_X_VERSION_MAX_ALLOWED < 130000
+
+@interface GDFrameCollector : NSObject <SCStreamOutput, SCStreamDelegate> {
+@public
+    CVPixelBufferRef latestPixel;
+    NSLock *lock;
+}
+- (void)reset;
+- (BOOL)copyLatestInto:(uint8_t *)out outLen:(size_t)outLen outW:(int *)outW outH:(int *)outH;
+@end
+
+@implementation GDFrameCollector
+- (instancetype)init {
+    if (self = [super init]) {
+        latestPixel = NULL;
+        lock = [[NSLock alloc] init];
+    }
+    return self;
+}
+
+- (void)dealloc {
+    if (latestPixel) CVPixelBufferRelease(latestPixel);
+    [lock release];
+    [super dealloc];
+}
+
+- (void)stream:(SCStream *)stream didOutputSampleBuffer:(CMSampleBufferRef)sampleBuffer ofType:(SCStreamOutputType)type {
+    if (type != SCStreamOutputTypeScreen) return;
+    CVImageBufferRef image = CMSampleBufferGetImageBuffer(sampleBuffer);
+    if (image == NULL) return;
+    [lock lock];
+    if (latestPixel) CVPixelBufferRelease(latestPixel);
+    latestPixel = (CVPixelBufferRef)CFRetain(image);
+    [lock unlock];
+}
+
+- (void)stream:(SCStream *)stream didStopWithError:(NSError *)error {
+    // 停止由 gd_sck_close 主动触发；错误通过下次 grab 返回「无图像」体现。
+}
+
+- (void)reset {
+    [lock lock];
+    if (latestPixel) {
+        CVPixelBufferRelease(latestPixel);
+        latestPixel = NULL;
+    }
+    [lock unlock];
+}
+
+- (BOOL)copyLatestInto:(uint8_t *)out outLen:(size_t)outLen outW:(int *)outW outH:(int *)outH {
+    [lock lock];
+    CVPixelBufferRef pixel = latestPixel ? (CVPixelBufferRef)CFRetain(latestPixel) : NULL;
+    [lock unlock];
+    if (pixel == NULL) return NO;
+
+    CVPixelBufferLockBaseAddress(pixel, kCVPixelBufferLock_ReadOnly);
+    size_t width = CVPixelBufferGetWidth(pixel);
+    size_t height = CVPixelBufferGetHeight(pixel);
+    size_t bytesPerRow = CVPixelBufferGetBytesPerRow(pixel);
+    uint8_t *base = (uint8_t *)CVPixelBufferGetBaseAddress(pixel);
+    OSType format = CVPixelBufferGetPixelFormatType(pixel);
+    BOOL supported = (format == kCVPixelFormatType_32BGRA || format == kCVPixelFormatType_32ARGB);
+    BOOL fits = (base != NULL && outLen >= width * height * 4);
+
+    if (supported && fits) {
+        BOOL swapRedBlue = (format == kCVPixelFormatType_32BGRA);
+        for (size_t y = 0; y < height; y++) {
+            uint8_t *src = base + y * bytesPerRow;
+            uint8_t *dst = out + y * width * 4;
+            for (size_t x = 0; x < width; x++, src += 4, dst += 4) {
+                if (swapRedBlue) { // BGRA -> RGBA
+                    dst[0] = src[2]; dst[1] = src[1]; dst[2] = src[0]; dst[3] = src[3];
+                } else { // ARGB -> RGBA
+                    dst[0] = src[1]; dst[1] = src[2]; dst[2] = src[3]; dst[3] = src[0];
+                }
+            }
+        }
+        *outW = (int)width;
+        *outH = (int)height;
+    }
+
+    CVPixelBufferUnlockBaseAddress(pixel, kCVPixelBufferLock_ReadOnly);
+    CVPixelBufferRelease(pixel);
+    return supported && fits;
+}
+@end
+
+static SCStream *gdStream = nil;
+static GDFrameCollector *gdCollector = nil;
+
+#endif
+
 // SCK 截图返回 BGRA(kCGBitmapByteOrder32Little|kCGImageAlphaPremultipliedFirst)。
 // 这里直接把 BGRA 字节交给 Go 侧做通道转换，避免 ObjC 侧逐像素转换开销。
 
@@ -42,6 +136,35 @@ int gd_sck_init(int display_index) {
             gdConfig.showsCursor = YES;
             [content release];
             [contentErr release];
+
+#if __MAC_OS_X_VERSION_MAX_ALLOWED < 130000
+            // 老 SDK：用常驻 SCStream 缓存帧，避免依赖 SCScreenshotManager。
+            gdCollector = [[GDFrameCollector alloc] init];
+            NSError *streamErr = nil;
+            gdStream = [[SCStream alloc] initWithFilter:gdFilter configuration:gdConfig delegate:gdCollector];
+            [gdStream addStreamOutput:gdCollector
+                                 type:SCStreamOutputTypeScreen
+                     sampleHandlerQueue:dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0)
+                                  error:&streamErr];
+            if (streamErr != nil) {
+                gdState = 3;
+                return gdState;
+            }
+            dispatch_semaphore_t startSem = dispatch_semaphore_create(0);
+            __block NSError *startErr = nil;
+            [gdStream startCaptureWithCompletionHandler:^(NSError *error) {
+                startErr = [error retain];
+                dispatch_semaphore_signal(startSem);
+            }];
+            dispatch_semaphore_wait(startSem, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
+            if (startErr != nil) {
+                [startErr release];
+                gdState = 3;
+                return gdState;
+            }
+            [startErr release];
+#endif
+
             gdState = 0;
             return 0;
         }
@@ -54,6 +177,12 @@ int gd_sck_grab(uint8_t *out, size_t out_len, int *out_w, int *out_h) {
     @autoreleasepool {
         if (gdState != 0 || gdFilter == nil || gdConfig == nil) return gdState;
         if (@available(macOS 12.3, *)) {
+#if __MAC_OS_X_VERSION_MAX_ALLOWED < 130000
+            if (gdCollector != nil && [gdCollector copyLatestInto:out outLen:out_len outW:out_w outH:out_h]) {
+                return 0;
+            }
+            return 1;
+#else
             dispatch_semaphore_t sem = dispatch_semaphore_create(0);
             __block CGImageRef img = NULL;
             [SCScreenshotManager captureImageWithFilter:gdFilter
@@ -84,6 +213,7 @@ int gd_sck_grab(uint8_t *out, size_t out_len, int *out_w, int *out_h) {
             *out_w = (int)w;
             *out_h = (int)h;
             return 0;
+#endif
         }
         return 3;
     }
@@ -119,6 +249,18 @@ int gd_sck_bounds(int *out_w, int *out_h) {
 
 void gd_sck_close(void) {
     @autoreleasepool {
+#if __MAC_OS_X_VERSION_MAX_ALLOWED < 130000
+        if (gdStream != nil) {
+            [gdStream stopCaptureWithCompletionHandler:^(NSError *error) {}];
+            [gdStream release];
+            gdStream = nil;
+        }
+        if (gdCollector != nil) {
+            [gdCollector reset];
+            [gdCollector release];
+            gdCollector = nil;
+        }
+#endif
         [gdFilter release];
         [gdConfig release];
         gdFilter = nil;
