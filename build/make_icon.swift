@@ -1,8 +1,8 @@
 import AppKit
 import Foundation
-import CoreText
+import CoreGraphics
 
-// 生成 GoDesk 应用图标 PNG：白色圆角底 + "go / desk" 两行字母标（蓝→青渐变，居中）。
+// 生成 GoDesk 应用图标 PNG：白色圆角底 + 两个交叠折叠的圆角菱形（蓝 + 青渐变）。
 // 用法：swiftc -O build/make_icon.swift -o /tmp/godesk-make-icon && /tmp/godesk-make-icon output.png
 
 let size: CGFloat = 1024
@@ -18,13 +18,16 @@ let ctx = context.cgContext
 func rgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> CGColor {
     CGColor(red: r / 255, green: g / 255, blue: b / 255, alpha: 1)
 }
-let blue = rgb(34, 102, 255)    // #2266FF
-let cyan = rgb(48, 194, 255)    // #30C2FF
+// 参考图配色
+let blueDeep = rgb(34, 102, 255)   // #2266FF
+let blueDeep2 = rgb(31, 70, 255)   // #1F46FF
+let cyanLight = rgb(48, 194, 255)  // #30C2FF
+let cyanLight2 = rgb(54, 226, 255) // #36E2FF
 
 // CoreGraphics 原点在左下（y 向上）
 ctx.saveGState()
 
-// macOS 图标规范：内容区约占画布 80%，四周留透明边距。
+// macOS 图标规范：内容区约占画布 80%，四周留透明边距，
 // 否则 Dock 中图标会比系统其他 App 明显大一圈。
 let inset: CGFloat = 0.10
 ctx.translateBy(x: size * inset, y: size * inset)
@@ -37,67 +40,76 @@ ctx.setFillColor(NSColor.white.cgColor)
 ctx.addPath(bg)
 ctx.fillPath()
 
-// 圆润粗体字形：指定文字、字号、基线 y，返回字形路径与行宽
-func fontDescriptor(size: CGFloat) -> CTFontDescriptor {
-    let base = NSFont.systemFont(ofSize: size, weight: .heavy).fontDescriptor
-    return (base.withDesign(.rounded) ?? base) as CTFontDescriptor
-}
+// 圆角菱形路径（以原点为中心）：四个顶点 top/right/bottom/left，每个顶点用二次贝塞尔做圆角
+func roundedDiamond(halfW: CGFloat, halfH: CGFloat, radius r: CGFloat) -> CGPath {
+    let top = CGPoint(x: 0, y: halfH)
+    let right = CGPoint(x: halfW, y: 0)
+    let bottom = CGPoint(x: 0, y: -halfH)
+    let left = CGPoint(x: -halfW, y: 0)
 
-func glyphPath(for text: String, font: CTFont, baseline: CGFloat) -> (CGPath, CGFloat) {
-    let chars = Array(text.utf16)
-    var glyphs = [CGGlyph](repeating: 0, count: chars.count)
-    CTFontGetGlyphsForCharacters(font, chars, &glyphs, chars.count)
-    var advances = [CGSize](repeating: .zero, count: chars.count)
-    CTFontGetAdvancesForGlyphs(font, .horizontal, glyphs, &advances, chars.count)
-    let width = advances.reduce(0) { $0 + $1.width }
-    let path = CGMutablePath()
-    var x = size / 2 - width / 2
-    for (i, g) in glyphs.enumerated() {
-        if let gp = CTFontCreatePathForGlyph(font, g, nil) {
-            path.addPath(gp, transform: CGAffineTransform(translationX: x, y: baseline))
-        }
-        x += advances[i].width
+    func insetPoint(_ v: CGPoint, _ n: CGPoint, _ dist: CGFloat) -> CGPoint {
+        let dx = n.x - v.x, dy = n.y - v.y
+        let len = hypot(dx, dy)
+        return CGPoint(x: v.x + dx / len * dist, y: v.y + dy / len * dist)
     }
-    return (path, width)
+
+    let p = CGMutablePath()
+    p.move(to: insetPoint(top, right, r))
+    p.addLine(to: insetPoint(right, top, r))
+    p.addQuadCurve(to: insetPoint(right, bottom, r), control: right)
+    p.addLine(to: insetPoint(bottom, right, r))
+    p.addQuadCurve(to: insetPoint(bottom, left, r), control: bottom)
+    p.addLine(to: insetPoint(left, bottom, r))
+    p.addQuadCurve(to: insetPoint(left, top, r), control: left)
+    p.addLine(to: insetPoint(top, left, r))
+    p.addQuadCurve(to: insetPoint(top, right, r), control: top)
+    p.closeSubpath()
+    return p
 }
 
-// 两行字号与间距：go 较小在上，desk 较大在下
-let goSize: CGFloat = 232
-let deskSize: CGFloat = 340
-let gap: CGFloat = -34
-
-let goFont: CTFont = CTFontCreateWithFontDescriptor(fontDescriptor(size: goSize), goSize, nil)
-let deskFont: CTFont = CTFontCreateWithFontDescriptor(fontDescriptor(size: deskSize), deskSize, nil)
-let goAsc = CTFontGetAscent(goFont), goDsc = CTFontGetDescent(goFont)
-let dAsc = CTFontGetAscent(deskFont), dDsc = CTFontGetDescent(deskFont)
-let lineH1 = goAsc + goDsc
-let lineH2 = dAsc + dDsc
-let totalH = lineH1 + gap + lineH2
-let top = size / 2 + totalH / 2
-let bottom = size / 2 - totalH / 2
-let goBaseline = top - goAsc
-let deskBaseline = bottom + dDsc
-
-let (goPath, _) = glyphPath(for: "go", font: goFont, baseline: goBaseline)
-let (deskPath, deskWidth) = glyphPath(for: "desk", font: deskFont, baseline: deskBaseline)
-
-let all = CGMutablePath()
-all.addPath(goPath)
-all.addPath(deskPath)
-
-// 蓝 → 青线性渐变填充两行字母
-ctx.saveGState()
-ctx.addPath(all)
-ctx.clip()
-let colors = [blue, cyan] as CFArray
-if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                             colors: colors, locations: [0, 1]) {
-    ctx.drawLinearGradient(gradient,
-                           start: CGPoint(x: size / 2 - deskWidth / 2, y: 0),
-                           end: CGPoint(x: size / 2 + deskWidth / 2, y: 0),
-                           options: [])
+// 将菱形平移 + 旋转到目标位置
+func placedDiamond(halfW: CGFloat, halfH: CGFloat, radius: CGFloat,
+                   center: CGPoint, angle: CGFloat) -> CGPath {
+    let base = roundedDiamond(halfW: halfW, halfH: halfH, radius: radius)
+    var t = CGAffineTransform(translationX: center.x, y: center.y)
+    t = t.rotated(by: angle)
+    return base.copy(using: &t) ?? base
 }
-ctx.restoreGState()
+
+func fill(_ path: CGPath, from c1: CGColor, to c2: CGColor,
+          start: CGPoint, end: CGPoint) {
+    ctx.saveGState()
+    ctx.addPath(path)
+    ctx.clip()
+    let colors = [c1, c2] as CFArray
+    if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                          colors: colors, locations: [0, 1]) {
+        ctx.drawLinearGradient(g, start: start, end: end, options: [])
+    }
+    ctx.restoreGState()
+}
+
+// 参考图1：青色横菱形（偏左下）+ 蓝色竖菱形（偏右上）交叠折叠
+// 放大图形占比，避免图标中央显得空。
+let cyanHalfW: CGFloat = 366
+let cyanHalfH: CGFloat = 183
+let blueHalfW: CGFloat = 193
+let blueHalfH: CGFloat = 366
+let cyanCenter = CGPoint(x: 492, y: 432)
+let blueCenter = CGPoint(x: 614, y: 536)
+let cyanDiamond = placedDiamond(halfW: cyanHalfW, halfH: cyanHalfH, radius: 56,
+                                center: cyanCenter, angle: -0.12)
+let blueDiamond = placedDiamond(halfW: blueHalfW, halfH: blueHalfH, radius: 56,
+                                center: blueCenter, angle: -0.16)
+
+// 先画青色（下层），再画蓝色（上层）
+fill(cyanDiamond, from: cyanLight, to: cyanLight2,
+     start: CGPoint(x: cyanCenter.x - cyanHalfW, y: cyanCenter.y + cyanHalfH),
+     end: CGPoint(x: cyanCenter.x + cyanHalfW, y: cyanCenter.y - cyanHalfH))
+fill(blueDiamond, from: blueDeep, to: blueDeep2,
+     start: CGPoint(x: blueCenter.x - blueHalfW, y: blueCenter.y + blueHalfH),
+     end: CGPoint(x: blueCenter.x + blueHalfW, y: blueCenter.y - blueHalfH))
+
 ctx.restoreGState()
 
 NSGraphicsContext.saveGraphicsState()
