@@ -40,38 +40,30 @@ ctx.setFillColor(NSColor.white.cgColor)
 ctx.addPath(bg)
 ctx.fillPath()
 
-// 横向折叠块：一个横条 + 一个向下延伸的竖条，用圆角矩形交叠拼成 L 形。
-// 同色交叠自然融合，连接处饱满。
-let radius: CGFloat = 34
-func roundedRect(_ rect: CGRect) -> CGPath {
-    CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
-}
-func fillFold(horizontal: CGRect, vertical: CGRect, from c1: CGColor, to c2: CGColor) {
-    let bbox = horizontal.union(vertical)
-    let colors = [c1, c2] as CFArray
-    guard let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                             colors: colors, locations: [0, 1]) else { return }
+// 两个圆角正方形，错位部分重叠。
+let radius: CGFloat = 44
+func fillSquare(_ rect: CGRect, from c1: CGColor, to c2: CGColor) {
+    let path = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
     ctx.saveGState()
-    ctx.addPath(roundedRect(horizontal))
-    ctx.addPath(roundedRect(vertical))
+    ctx.addPath(path)
     ctx.clip()
-    ctx.drawLinearGradient(g,
-                           start: CGPoint(x: bbox.minX, y: bbox.maxY),
-                           end: CGPoint(x: bbox.maxX, y: bbox.minY),
-                           options: [])
+    let colors = [c1, c2] as CFArray
+    if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                          colors: colors, locations: [0, 1]) {
+        ctx.drawLinearGradient(g,
+                               start: CGPoint(x: rect.minX, y: rect.maxY),
+                               end: CGPoint(x: rect.maxX, y: rect.minY),
+                               options: [])
+    }
     ctx.restoreGState()
 }
 
-// 参考图：两个横向折叠的 L 形块交叠。
-// 青色在右上（下层）：横条在上，竖条在右端向下。
-let cyanH = CGRect(x: 380, y: 540, width: 540, height: 260)
-let cyanV = CGRect(x: 680, y: 300, width: 240, height: 500)
-// 蓝色在左下（上层）：横条在上，竖条在中偏右向下。
-let blueH = CGRect(x: 100, y: 400, width: 500, height: 260)
-let blueV = CGRect(x: 300, y: 180, width: 240, height: 480)
+// 青色在右上（下层），蓝色在左下（上层），两者部分重叠。
+let cyanSquare = CGRect(x: 440, y: 450, width: 460, height: 460)
+let blueSquare = CGRect(x: 130, y: 140, width: 460, height: 460)
 
-fillFold(horizontal: cyanH, vertical: cyanV, from: cyanLight, to: cyanLight2)
-fillFold(horizontal: blueH, vertical: blueV, from: blueDeep, to: blueDeep2)
+fillSquare(cyanSquare, from: cyanLight, to: cyanLight2)
+fillSquare(blueSquare, from: blueDeep, to: blueDeep2)
 
 ctx.restoreGState()
 
