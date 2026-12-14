@@ -58,10 +58,10 @@ func fillSquare(_ rect: CGRect, from c1: CGColor, to c2: CGColor) {
     ctx.restoreGState()
 }
 
-// 青色在右上（下层），蓝色在左下（上层），两者重叠约四成面积。
-// offset 为错位量（边长的 1/3），重叠边长 = side - offset = 边长的 2/3，整体居中。
+// 青色在右上（下层），蓝色在左下（上层），两者重叠约三成半面积。
+// offset 为错位量（边长的 0.4），重叠边长 = side - offset = 边长的 0.6，整体居中。
 let side: CGFloat = 460
-let offset: CGFloat = side / 3
+let offset: CGFloat = side * 0.4
 let origin: CGFloat = (size - (side + offset)) / 2
 let cyanSquare = CGRect(x: origin + offset, y: origin + offset, width: side, height: side)
 let blueSquare = CGRect(x: origin, y: origin, width: side, height: side)
